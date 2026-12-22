@@ -5,7 +5,6 @@ import static org.santan.entities.Position.FRONT;
 import static org.santan.services.LevelService.MAX_LEVEL;
 import static org.santan.services.LevelService.MIN_LEVEL;
 
-import jakarta.annotation.PreDestroy;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.List;
@@ -19,12 +18,13 @@ import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.java.Log;
 import org.santan.entities.*;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
 @Log
-public class TimerService {
+public class TimerService implements DisposableBean {
 
   private final LevelService levelService;
   private final SessionService sessionService;
@@ -40,8 +40,8 @@ public class TimerService {
           });
   private final Map<Long, ScheduledFuture<?>> scheduledTasks = new ConcurrentHashMap<>();
 
-  @PreDestroy
-  public void shutdown() {
+  @Override
+  public void destroy() {
     scheduler.shutdownNow();
   }
 
