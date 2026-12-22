@@ -33,6 +33,7 @@ class TimerServiceTest {
     session.setCurrentLevel(new Level(1, 1, 1, 1, 1, 1));
     sessionList.add(session);
     when(sessionService.getAllActiveSessions()).thenReturn(sessionList);
+    when(sessionService.getDelayDurationMS(eq(session))).thenReturn(Duration.ofSeconds(60L));
     doNothing().when(messageService).sendMessage(any(), any(String.class));
     doNothing().when(sessionService).saveSession(any(Session.class));
     timerService.onStart();
@@ -254,6 +255,7 @@ class TimerServiceTest {
     when(sessionService.getSessionByUser(user)).thenReturn(session);
     when(sessionService.isSessionOverdue(session)).thenReturn(true);
     when(levelService.getSessionWithLevelReduction(session)).thenReturn(session);
+    when(sessionService.getDelayDurationMS(eq(session))).thenReturn(Duration.ofSeconds(60L));
     String message = "Get to the FRONT side for 1.0 minute(s) (level 1)";
     doNothing().when(messageService).sendMessage(eq(chatId), eq(message));
     doNothing().when(sessionService).saveSession(any(Session.class));
@@ -283,6 +285,7 @@ class TimerServiceTest {
     session.setCurrentPosition(Position.LEFT);
     when(sessionService.getSessionByUser(user)).thenReturn(session);
     when(sessionService.isSessionOverdue(session)).thenReturn(false);
+    when(sessionService.getDelayDurationMS(eq(session))).thenReturn(Duration.ofSeconds(60L));
     String message = "Get to the LEFT side for 1.0 minute(s) (level 1)";
     doNothing().when(messageService).sendMessage(eq(chatId), eq(message));
     doNothing().when(sessionService).saveSession(any(Session.class));

@@ -5,12 +5,17 @@ import static org.santan.entities.Position.FRONT;
 import static org.santan.services.LevelService.MAX_LEVEL;
 import static org.santan.services.LevelService.MIN_LEVEL;
 
+import jakarta.annotation.PreDestroy;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Timer;
-import lombok.Getter;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.java.Log;
 import org.santan.entities.*;
@@ -25,6 +30,20 @@ public class TimerService {
   private final SessionService sessionService;
   private final UserService userService;
   private final MessageService messageService;
+
+  private final ScheduledExecutorService scheduler =
+      Executors.newSingleThreadScheduledExecutor(
+          runnable -> {
+            Thread thread = new Thread(runnable, "suntan-timer");
+            thread.setDaemon(true);
+            return thread;
+          });
+  private final Map<Long, ScheduledFuture<?>> scheduledTasks = new ConcurrentHashMap<>();
+
+  @PreDestroy
+  public void shutdown() {
+    scheduler.shutdownNow();
+  }
 
   private static String getFormatStringWithLocale(String language) {
     return switch (language == null ? "en" : language) {
@@ -56,6 +75,7 @@ public class TimerService {
         user.setCurrentLevel(session.getCurrentLevel());
         user.setCurrentPosition(session.getCurrentPosition());
         userService.saveUser(user);
+        cancelScheduledTask(user.getId());
         deactivateAndSaveSession(session);
       }
     }
@@ -91,6 +111,7 @@ public class TimerService {
       Session session = sessionService.getSessionByUser(user);
       returnMessageText = getResetCompletedMessageWithLocale(language);
       userService.resetUserLevelToFirstOne(user);
+      cancelScheduledTask(user.getId());
       if (session != null) {
         sessionService.deleteSession(session);
       }
@@ -98,8 +119,12 @@ public class TimerService {
     messageService.sendMessage(chatId, returnMessageText);
   }
 
-  public void runTimer(TimerTask timerTask) {
-    Session session = sessionService.getSessionByUser(timerTask.getSession().getUser());
+  public void runTimer(Session scheduledSession) {
+    Long userId = getUserId(scheduledSession);
+    if (userId != null) {
+      scheduledTasks.remove(userId);
+    }
+    Session session = sessionService.getSessionByUser(scheduledSession.getUser());
     if (session != null && session.isActive()) {
       Level level = levelService.next(session.getCurrentLevel(), session.getCurrentPosition());
       String chatId = session.getChatId();
@@ -107,7 +132,6 @@ public class TimerService {
         messageService.sendMessage(chatId, getFinishMessageWithLocale(session.getLang()));
         userService.resetUserLevelToFirstOne(session.getUser());
         sessionService.deleteSession(session);
-        timerTask.cancel();
       } else {
         session.setCurrentLevel(level);
         session.setCurrentPosition(Position.next(session.getCurrentPosition()));
@@ -155,10 +179,35 @@ public class TimerService {
   }
 
   private void createTimerAndSaveSession(Session session) {
-    Timestamp sessionDelay =
-        new TimerTask(session).scheduleTimer(sessionService.getDelayDurationMS(session));
+    Timestamp sessionDelay = scheduleTimer(session, sessionService.getDelayDurationMS(session));
     session.setFinishTimerDate(sessionDelay);
     sessionService.saveSession(session);
+  }
+
+  private Timestamp scheduleTimer(Session session, Duration delay) {
+    Long userId = getUserId(session);
+    if (userId != null) {
+      cancelScheduledTask(userId);
+    }
+    long delayMillis = delay.toMillis();
+    Timestamp finishTimerDate = new Timestamp(System.currentTimeMillis() + delayMillis);
+    ScheduledFuture<?> future =
+        scheduler.schedule(() -> runTimer(session), delayMillis, TimeUnit.MILLISECONDS);
+    if (userId != null) {
+      scheduledTasks.put(userId, future);
+    }
+    return finishTimerDate;
+  }
+
+  private void cancelScheduledTask(Long userId) {
+    ScheduledFuture<?> existing = scheduledTasks.remove(userId);
+    if (existing != null) {
+      existing.cancel(false);
+    }
+  }
+
+  private Long getUserId(Session session) {
+    return session != null && session.getUser() != null ? session.getUser().getId() : null;
   }
 
   private void deactivateAndSaveSession(Session session) {
@@ -170,27 +219,5 @@ public class TimerService {
     String formatString = getFormatStringWithLocale(language);
     return String.format(
         formatString, position, level.getPositionTimeInMinutes(position), level.getId());
-  }
-
-  private class TimerTask extends java.util.TimerTask {
-
-    @Getter public final Session session;
-    private final Timer timer = new Timer();
-
-    public TimerTask(Session session) {
-      this.session = session;
-    }
-
-    @Override
-    public void run() {
-      runTimer(this);
-    }
-
-    public Timestamp scheduleTimer(Duration delay) {
-      Timestamp finishTimerDate = new Timestamp(System.currentTimeMillis() + delay.toMillis());
-      // Schedule the timer task
-      timer.schedule(this, delay.toMillis());
-      return finishTimerDate;
-    }
   }
 }
