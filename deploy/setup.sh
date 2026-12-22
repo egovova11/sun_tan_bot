@@ -13,10 +13,10 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-echo "==> Checking system packages (Java 17 JRE + sqlite3)..."
+echo "==> Checking system packages (Java JRE + sqlite3)..."
 MISSING_PKGS=()
 if ! command -v java >/dev/null 2>&1; then
-  MISSING_PKGS+=(openjdk-17-jre-headless)
+  MISSING_PKGS+=(openjdk-21-jre-headless)
 fi
 if ! command -v sqlite3 >/dev/null 2>&1; then
   MISSING_PKGS+=(sqlite3)
