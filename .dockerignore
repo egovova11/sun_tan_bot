@@ -1,0 +1,4 @@
+# Only the Maven project is needed to build the image.
+*
+!pom.xml
+!src

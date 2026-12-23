@@ -11,13 +11,14 @@ public class TelegramInitializer {
   private final TelegramBotsApi botsApi;
   private final SanTanBot bot;
 
+  /**
+   * Registers the bot. A failure is propagated on purpose: it aborts the Spring context, so the
+   * process exits with an error instead of looking alive while it cannot receive updates.
+   */
   @SuppressWarnings("unused")
-  public void init() {
-    try {
-      botsApi.registerBot(bot);
-      System.out.println("Bot started successfully!");
-    } catch (TelegramApiException e) {
-      e.printStackTrace();
-    }
+  public void init() throws TelegramApiException {
+    botsApi.registerBot(bot);
+    // The deployment waits for this exact line.
+    System.out.println("Bot started successfully!");
   }
 }

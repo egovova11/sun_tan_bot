@@ -1,0 +1,74 @@
+name: Publish container image
+
+# Pull requests build and smoke-test the image; only main and manual runs publish it.
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --platform linux/arm64 --tag "${IMAGE}" .
+
+      # Without a token the bot must open its database and then exit with an error.
+      # The container restrictions match the production Compose file.
+      - name: Smoke-test image
+        run: |
+          set -euo pipefail
+          data_dir="$(mktemp -d)"
+          sudo chown 1000:1000 "${data_dir}"
+
+          status=0
+          timeout 120 docker run --rm --read-only --tmpfs /tmp:exec \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --env token= --volume "${data_dir}:/data" "${IMAGE}" \
+            > smoke-test.log 2>&1 || status=$?
+          cat smoke-test.log
+
+          if [[ "${status}" -ne 1 ]]; then
+            echo "::error::Expected exit code 1 without a bot token, got ${status}"
+            exit 1
+          fi
+          grep -q "Bot token and username can't be empty" smoke-test.log
+
+          tables="$(docker run --rm --entrypoint sqlite3 --volume "${data_dir}:/data" \
+            "${IMAGE}" /data/suntan.db \
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'levels';")"
+          if [[ "${tables}" != "1" ]]; then
+            echo "::error::The bot did not create its SQLite database"
+            exit 1
+          fi
+
+      - name: Publish image
+        if: github.event_name != 'pull_request'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" |
+            docker login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          docker push "${IMAGE}"
+          docker logout ghcr.io
+          echo "Published \`${IMAGE}\`" >> "${GITHUB_STEP_SUMMARY}"
